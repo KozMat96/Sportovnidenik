@@ -86,8 +86,8 @@ svg text{fill:var(--mut);font-size:12px}
  #toast{bottom:28px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-:root{--m-sp:#6a4ce2;--m-za:#257de0;--m-sa:#f47230;--m-bi:#00a383;--m-un:#d6578a;--m-va:#008a17}
-@media(prefers-color-scheme:dark){:root{--m-sp:#9887ef;--m-za:#338ced;--m-sa:#e76624;--m-bi:#00a888;--m-un:#e24d8b;--m-va:#0aac23}}
+:root{--m-sp:#6a4ce2;--m-za:#257de0;--m-sa:#f47230;--m-bi:#00a383;--m-un:#d6578a;--m-va:#008a17;--m-km:#c98a00}
+@media(prefers-color-scheme:dark){:root{--m-sp:#9887ef;--m-za:#338ced;--m-sa:#e76624;--m-bi:#00a888;--m-un:#e24d8b;--m-va:#0aac23;--m-km:#d28e05}}
 body{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 13%,var(--bg)),var(--bg) 420px) no-repeat,var(--bg)}
 .card{box-shadow:0 1px 2px rgba(10,40,55,.06)}
 .hero{color:#fff;border-radius:20px;overflow:hidden;margin-bottom:12px;background:linear-gradient(160deg,#123f7a,#1b5fa6)}
@@ -107,6 +107,7 @@ body{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 13%,var(--bg
 svg .kt{fill:var(--ink);font-size:15px;font-weight:700}svg .hod{fill:var(--ink);font-weight:700}
 .sc button{background:color-mix(in srgb,var(--c,var(--acc)) 16%,var(--card));transition:transform .12s}.sc button:active{transform:scale(.88)}
 .sc button[aria-pressed=true]{background:var(--c,var(--acc));color:#fff}
+.tren+.tren{border-top:1px solid var(--line);padding-top:12px}.tren details{border-top:0}.tren summary{font-size:15px;color:var(--mut)}
 .slovo{background:var(--c);color:#fff;border-radius:999px;padding:2px 10px;font-weight:600}
 .em{font-size:26px;line-height:1;flex:none}.chip{display:flex;gap:9px;align-items:center;border-radius:14px;transition:transform .12s}.chip:active{transform:scale(.96)}
 .pily{display:flex;flex-wrap:wrap;gap:6px}.pily button{border:1px solid var(--line);background:none;border-radius:999px;min-height:40px;padding:6px 13px;display:flex;gap:7px;align-items:center;font-size:15px}
@@ -134,6 +135,6 @@ g[data-a]{cursor:pointer}g:focus{outline:none}g:focus-visible>:first-child{strok
 <nav aria-label="Hlavní"></nav>
 <main id="v"></main>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
