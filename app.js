@@ -1,6 +1,6 @@
 'use strict';
-/* Plavecký deník: všechna data jsou jen v tomto prohlížeči (localStorage). */
-const KEY='plav-denik-v1',VERZE='4 (28. 12. 2026)';
+/* Plavecký deník: data jsou v tomto prohlížeči (localStorage). Synchronizace je volitelná a šifrovaná. */
+const KEY='plav-denik-v1',VERZE='5 (28. 12. 2026)';
 const DNY=['neděle','pondělí','úterý','středa','čtvrtek','pátek','sobota'];
 const TYPY={dvou:'Dvoufázový',jedno:'Jednofázový',volno:'Volno',zavod:'Závod'};
 const AKCE={zavod:'Závod',soustredeni:'Soustředění',mereni:'Měření',jine:'Jiné'};
@@ -32,9 +32,20 @@ const zive=l=>l.filter(x=>!x.del);
 let S=nacti(),pohled='dnes',den=dnes(),nabidka=null,edit=null,pismo={};
 function dopln(o){const d=VYCHOZI(),r={...d,...o};r.nast={...d.nast,...(o.nast||{})};r.nast.sach={...d.nast.sach,...(r.nast.sach||{})};r.nast.tyden={...d.nast.tyden,...(r.nast.tyden||{})};return r}
 function nacti(){try{const t=localStorage.getItem(KEY);if(t)return dopln(JSON.parse(t))}catch(e){console.error(e)}return VYCHOZI()}
-function uloz(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('Uložení se nepovedlo. Stáhni zálohu a uvolni místo.');return false}}
+function uloz(){try{localStorage.setItem(KEY,JSON.stringify(S));naplanuj();return true}catch(e){toast('Uložení se nepovedlo. Stáhni zálohu a uvolni místo.');return false}}
 const D=s=>S.dny[s]||{};
-function zmen(s,o){const d={...D(s),...o,upr:Date.now()};S.dny[s]=d;uloz()}
+/* U každého údaje si pamatuju čas změny, aby se zápisy ze dvou zařízení nepřepsaly. */
+const META=['upr','c','js'];
+function zmen(s,o){const p=D(s),t=Date.now(),c={...(p.c||{})};if(!p.c)for(const k in p)if(!META.includes(k))c[k]=p.upr||0;for(const k in o)c[k]=t;const d={...p,...o,upr:t,c};
+  if(o.jidla){const st=new Map((p.jidla||[]).map(j=>[j.id,JSON.stringify(j)])),no=new Set(o.jidla.map(j=>j.id));d.jidla=o.jidla.map(j=>st.get(j.id)===JSON.stringify(j)?j:{...j,upr:t});for(const id of st.keys())if(!no.has(id))d.js={...(d.js||{}),[id]:t}}
+  S.dny[s]=d;uloz()}
+const kan=x=>Array.isArray(x)?'['+x.map(kan).join(',')+']':x&&typeof x==='object'?'{'+Object.keys(x).filter(k=>x[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+kan(x[k])).join(',')+'}':JSON.stringify(x??null);
+const novejsi=(a,ta,b,tb)=>tb>ta||(tb===ta&&kan(b)>kan(a));
+function sloucDen(a,b){if(!a)return b;const o={},c={},cas=(d,k)=>d.c?d.c[k]??0:d[k]===undefined?0:d.upr||0;
+  for(const k of new Set([...Object.keys(a),...Object.keys(b)])){if(META.includes(k)||k==='jidla')continue;const ta=cas(a,k),tb=cas(b,k),z=novejsi(a[k],ta,b[k],tb)?b:a;if(z[k]!==undefined)o[k]=z[k];c[k]=Math.max(ta,tb)}
+  const js={...(a.js||{})};for(const[k,t]of Object.entries(b.js||{}))js[k]=Math.max(t,js[k]||0);
+  if(a.jidla||b.jidla){const m=new Map();for(const j of[...(a.jidla||[]),...(b.jidla||[])]){const p=m.get(j.id);if(!p||novejsi(p,p.upr||0,j,j.upr||0))m.set(j.id,j)}o.jidla=[...m.values()].filter(j=>!js[j.id]||(j.upr||0)>js[j.id]).sort((x,y)=>x.id<y.id?-1:1);c.jidla=Math.max(cas(a,'jidla'),cas(b,'jidla'))}
+  return{...o,upr:Math.max(a.upr||0,b.upr||0),c,...(Object.keys(js).length?{js}:{})}}
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
 
 /* ---------- výpočty ---------- */
@@ -134,7 +145,7 @@ function nav(){$('nav').innerHTML=Object.keys(NAZ).map(k=>`<button data-a="jdi" 
 const skala=(id,nadpis,h,pop='')=>{const w=SLOVO[/^t\d/.test(id)?'t':id];return `<div class="f"><div class="lab"><b>${nadpis}</b> ${h!=null&&w?`<span class="slovo" style="--c:${STUP[h]}">${w[h]}</span>`:pop}</div><div class="sc" role="group" aria-label="${esc(nadpis)}">${[...Array(11).keys()].map(i=>`<button style="--c:${STUP[i]}" data-a="sk" data-x="${id}" data-n="${i}" data-k="${id}-${i}" aria-pressed="${h===i}">${i}</button>`).join('')}</div></div>`};
 const inp=(id,l,h,o={})=>`<label>${l}<input data-i="${id}" data-k="${id}" ${o.t?`type="${o.t}"`:'type="text"'} ${o.d?'inputmode="decimal"':''} ${o.p?`placeholder="${esc(o.p)}"`:''} value="${esc(o.d&&h!=null?String(h).replace('.',','):h)}" autocomplete="off"></label>`;
 const vyb=(id,l,h,o)=>`<label>${l}<select data-i="${id}" data-k="${id}">${Object.entries(o).map(([k,v])=>`<option value="${esc(k)}" ${k===String(h)?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
-const hlava=(t,m,l)=>`<div class="top">${l?`<button class="btn ic" data-a="${l}" data-x="-1" data-k="zpet" aria-label="Předchozí">‹</button>`:''}<h1>${t}<small>${m}</small></h1>${l?`<button class="btn ic" data-a="${l}" data-x="1" data-k="dal" aria-label="Další">›</button>`:''}</div>`;
+const hlava=(t,m,l)=>`<div class="top">${l?`<button class="btn ic" data-a="${l}" data-x="-1" data-k="zpet" aria-label="Předchozí">‹</button>`:''}<h1>${t}<small>${m}</small></h1>${Y&&l==='den'?`<button id="sbtn" class="btn ic ${bezi?'toci':''} ${chybaS?'chyba':''}" data-a="sync" data-k="sync" aria-label="Synchronizovat"><span>⟳</span></button>`:''}${l?`<button class="btn ic" data-a="${l}" data-x="1" data-k="dal" aria-label="Další">›</button>`:''}</div>`;
 const nazevDne=()=>{const r=rozdil(dnes(),den);return r===0?'Dnes':r===-1?'Včera':r===1?'Zítra':DNY[dt(den).getDay()].replace(/^./,c=>c.toUpperCase())};
 
 function sachKarta(){const d=D(den),j=soucet(d),v=vahaProCil(den),t=typ(den);if(!v)return'<p class="mut">Zapiš váhu, ať spočítám rozmezí pro sacharidy a bílkoviny.</p>';
@@ -160,7 +171,7 @@ function vDnes(){const d=D(den),tr=d.tren||plan(den).map(t=>({...t,rpe:null}));c
   <div class="row"><select id="ntyp" aria-label="Druh tréninku">${['Voda','Posilovna','Běh','Gumy','Závod','Jiné'].map(x=>`<option>${x}</option>`).join('')}</select><button class="btn" data-a="tadd">Přidat</button></div>
   <div class="f" style="margin-top:12px">${vyb('typ','Typ dne',d.typ||'',{'':`Automaticky (${TYPY[typ(den)].toLowerCase()})`,...TYPY})}</div></div>
   <div class="card"><h2>🍽️ Jídlo</h2><p class="mut">Fotku nebo popis odhadne Gemini, častá jídla přidáš jedním klepnutím.</p><div class="row"><button class="btn p" data-a="jdi" data-x="jidlo">Zapsat jídlo</button></div></div>
-  ${ma>6&&(zal===null||zal>7)?`<div class="card"><h2>💾 Záloha</h2><p>${zal===null?'Zálohu ještě nemáš.':`Poslední záloha je stará ${zal} dní.`} Data jsou jen v tomto zařízení.</p><button class="btn" data-a="zal">Stáhnout zálohu</button></div>`:''}</div></div>`}
+  ${ma>6&&(zal===null||zal>7)?`<div class="card"><h2>💾 Záloha</h2><p>${zal===null?'Zálohu ještě nemáš.':`Poslední záloha je stará ${zal} dní.`} ${Y?'':'Data jsou jen v tomto zařízení.'}</p><button class="btn" data-a="zal">Stáhnout zálohu</button></div>`:''}</div></div>`}
 const spiText=d=>{const n=noc(d);return n===null?'Zapiš čas usnutí a vstávání.':`V noci ${fmt(n,1)} h${d.nap?`, celkem ${fmt(spanek(d),1)} h`:''}.`};
 
 const MEZ=j=>Math.round(j.lo)===Math.round(j.hi)?`${fmt(j.lo)} kcal`:`${fmt(j.lo)}–${fmt(j.hi)} kcal`;
@@ -233,7 +244,7 @@ function vZav(){const K=zive(S.karty).sort((a,b)=>a.datum<b.datum?1:-1),T=zive(S
 const mmss=s=>s==null?'–':`${Math.floor(s/60)}:${(s%60).toFixed(1).padStart(4,'0').replace('.',',')}`;
 const cas=t=>{const m=/^(?:(\d+):)?(\d+)(?:[.,](\d+))?$/.exec(String(t||'').trim());return m?(+(m[1]||0))*60+parseFloat(m[2]+'.'+(m[3]||0)):null};
 
-function vNast(){const n=S.nast;return hlava('Data a nastavení',`Zapsaných dní: ${Object.keys(S.dny).length}`)+`<div class="cols"><div class="col"><div class="card"><h2>Záloha a přenos</h2><p>Data jsou jen v tomto zařízení. Na druhé je dostaneš tak, že tady stáhneš zálohu a tam ji nahraješ. U každého dne zůstane novější zápis.</p><p class="mut">${S.zaloha?`Poslední záloha ${new Date(S.zaloha).toLocaleString('cs-CZ')}`:'Zálohu ještě nemáš.'}</p><div class="row"><button class="btn p" data-a="zal">Stáhnout zálohu</button><button class="btn" data-a="nahraj">Nahrát zálohu nebo nastavení</button><button class="btn" data-a="csv">Dny do CSV</button><button class="btn" data-a="csvt">Tréninky do CSV</button></div><input type="file" id="soubor" accept=".json,application/json" hidden></div>
+function vNast(){const n=S.nast;return hlava('Data a nastavení',`Zapsaných dní: ${Object.keys(S.dny).length}`)+`<div class="cols"><div class="col">${sKarta()}<div class="card"><h2>Záloha</h2><p>Soubor se všemi zápisy. Nahraný soubor se sloučí s tím, co tu už je.</p><p class="mut">${S.zaloha?`Poslední záloha ${new Date(S.zaloha).toLocaleString('cs-CZ')}`:'Zálohu ještě nemáš.'}</p><div class="row"><button class="btn p" data-a="zal">Stáhnout zálohu</button><button class="btn" data-a="nahraj">Nahrát zálohu nebo nastavení</button><button class="btn" data-a="csv">Dny do CSV</button><button class="btn" data-a="csvt">Tréninky do CSV</button></div><input type="file" id="soubor" accept=".json,application/json" hidden></div>
   <div class="card"><h2>Rozmezí jídla (g na kg váhy)</h2>${Object.keys(TYPY).map(t=>`<div class="row"><b style="flex:1">Sacharidy, ${TYPY[t].toLowerCase()}</b><input data-i="n:sach:${t}:0" style="width:68px" inputmode="decimal" value="${String(n.sach[t][0]).replace('.',',')}" aria-label="od">–<input data-i="n:sach:${t}:1" style="width:68px" inputmode="decimal" value="${String(n.sach[t][1]).replace('.',',')}" aria-label="do"></div>`).join('')}<div class="row"><b style="flex:1">Bílkoviny</b><input data-i="n:bilk:0" style="width:68px" inputmode="decimal" value="${String(n.bilk[0]).replace('.',',')}" aria-label="od">–<input data-i="n:bilk:1" style="width:68px" inputmode="decimal" value="${String(n.bilk[1]).replace('.',',')}" aria-label="do"></div></div></div>
   <div class="col"><div class="card"><h2>Běžný týden</h2><div class="g2">${inp('n:budik','Budík na ranní vodu',n.budik,{t:'time'})}${inp('n:cilSpanku','Cíl spánku (h)',n.cilSpanku,{d:1})}</div>${[1,2,3,4,5,6,0].map(d=>`<div class="li"><div><b>${DNY[d]}</b><br>${(n.tyden[d]||[]).map((t,i)=>`<button class="btn s" style="margin:4px 4px 0 0" data-a="wdel" data-x="${d}:${i}" aria-label="Odebrat ${esc(t.typ)} ${esc(t.cas)}">${esc(t.typ)} ${esc(t.cas)}, ${t.min} min ×</button>`).join('')||'<span class="mut">volno</span>'}</div></div>`).join('')}<div class="row"><select id="wd" aria-label="Den">${[1,2,3,4,5,6,0].map(d=>`<option value="${d}">${DNY[d]}</option>`).join('')}</select><select id="wt" aria-label="Druh">${['Voda','Posilovna','Běh','Gumy'].map(x=>`<option>${x}</option>`).join('')}</select><select id="wc" aria-label="Kdy"><option>ráno</option><option>dopoledne</option><option>odpoledne</option></select><input id="wm" inputmode="numeric" value="120" style="width:72px" aria-label="Minuty"><button class="btn" data-a="wadd">Přidat</button></div></div>
   <div class="card"><h2>Verze aplikace</h2><p>Máš verzi ${VERZE}.</p><p class="mut">Po nahrání nových souborů na GitHub počkej pár minut a klepni na tlačítko. Zápisy zůstanou.</p><button class="btn" data-a="aktual">Načíst nejnovější verzi</button></div>
@@ -269,10 +280,41 @@ async function kopiruj(t,m){try{await navigator.clipboard.writeText(t);toast(m)}
 async function stahni(nazev,txt,typ){const b=new Blob([txt],{type:typ}),f=new File([b],nazev,{type:typ});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return true}catch(e){if(e.name==='AbortError')return false}}
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nazev;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5e3);return true}
-function slouc(N){let n=0;for(const[k,d]of Object.entries(N.dny||{}))if(/^\d{4}-\d\d-\d\d$/.test(k)&&d&&typeof d==='object'&&(d.upr||0)>(S.dny[k]?.upr||0)){S.dny[k]=d;n++}
-  for(const[k,d]of Object.entries(N.tydny||{}))if((d.upr||0)>(S.tydny[k]?.upr||0))S.tydny[k]=d;
-  for(const l of['oblibena','akce','obdobi','karty','testy']){const m=new Map(S[l].map(x=>[x.id,x]));for(const x of N[l]||[])if(x?.id&&(!m.has(x.id)||(x.upr||0)>(m.get(x.id).upr||0)))m.set(x.id,x);S[l]=[...m.values()]}
-  if((N.nast?.upr||0)>(S.nast.upr||0))S.nast=dopln({nast:N.nast}).nast;uloz();return n}
+function slouc(N){let n=0;for(const[k,d]of Object.entries(N.dny||{}))if(/^\d{4}-\d\d-\d\d$/.test(k)&&d&&typeof d==='object'){const v=sloucDen(S.dny[k],d);if(kan(v)!==kan(S.dny[k])){S.dny[k]=v;n++}}
+  for(const[k,d]of Object.entries(N.tydny||{}))if(!S.tydny[k]||novejsi(S.tydny[k],S.tydny[k].upr||0,d,d.upr||0))S.tydny[k]=d;
+  for(const l of['oblibena','akce','obdobi','karty','testy']){const m=new Map(S[l].map(x=>[x.id,x]));for(const x of N[l]||[])if(x?.id&&(!m.has(x.id)||novejsi(m.get(x.id),m.get(x.id).upr||0,x,x.upr||0)))m.set(x.id,x);S[l]=[...m.values()].sort((x,y)=>x.id<y.id?-1:1)}
+  if(N.nast&&novejsi(S.nast,S.nast.upr||0,N.nast,N.nast.upr||0))S.nast=dopln({nast:N.nast}).nast;uloz();return n}
+
+/* ---------- synchronizace: soukromý repozitář na GitHubu, obsah je zašifrovaný (AES-GCM) ---------- */
+const KEY2='plav-sync-v1';let Y=null,bezi=false,ceka=false,casovac,chybaS='';
+try{Y=JSON.parse(localStorage.getItem(KEY2))}catch{}
+const ulozY=()=>{try{Y?localStorage.setItem(KEY2,JSON.stringify(Y)):localStorage.removeItem(KEY2)}catch{}};
+const b64=u=>{let r='';for(let i=0;i<u.length;i+=32768)r+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(r)},zb64=t=>Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0));
+const klic=()=>crypto.subtle.importKey('raw',zb64(Y.k),'AES-GCM',false,['encrypt','decrypt']);
+async function sifruj(t){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await klic(),new TextEncoder().encode(t))),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return b64(o)}
+async function desifruj(t){const u=zb64(t);try{return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},await klic(),u.subarray(12)))}catch{throw Error('Data nejdou rozšifrovat. Zadej kód z prvního zařízení.')}}
+async function otisk(t){return b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))))}
+async function gh(c,o={}){let q;try{q=await fetch('https://api.github.com/repos/'+Y.r+c,{cache:'no-store',...o,headers:{Authorization:'Bearer '+Y.t,Accept:'application/vnd.github+json',...(o.body?{'Content-Type':'application/json'}:{})}})}catch{throw Error('GitHub teď není dostupný. Zkus to později.')}
+  if(q.status===401)throw Error('Klíč neplatí nebo vypršel. Vytvoř nový.');if(q.status===403||q.status===429)throw Error('GitHub přístup odmítl. Zkontroluj oprávnění Contents: Read and write.');return q}
+const casti=()=>{const r={zaklad:{nast:S.nast,tydny:S.tydny,oblibena:S.oblibena,akce:S.akce,obdobi:S.obdobi,karty:S.karty,testy:S.testy}};for(const[k,d]of Object.entries(S.dny))(r[k.slice(0,7)]??={dny:{}}).dny[k]=d;return r};
+async function seznam(){const q=await gh('/contents/');if(q.status===404)return{};if(!q.ok)throw Error('GitHub vrátil chybu '+q.status+'.');const l=await q.json();return Object.fromEntries((Array.isArray(l)?l:[]).filter(f=>/^(zaklad|\d{4}-\d\d)\.denik$/.test(f.name)).map(f=>[f.name.slice(0,-6),f.sha]))}
+async function kolo(){const L=await seznam();let n=0;
+  for(const[k,sha]of Object.entries(L)){if(Y.sha[k]===sha)continue;const q=await gh('/git/blobs/'+sha);if(!q.ok)throw Error('Stažení se nepovedlo ('+q.status+').');const t=await desifruj(new TextDecoder().decode(zb64((await q.json()).content)));n+=slouc(JSON.parse(t));Y.sha[k]=sha;Y.ot[k]=await otisk(t);ulozY()}
+  for(const k of Object.keys(casti())){const t=kan(casti()[k]),o=await otisk(t);if(L[k]&&Y.ot[k]===o)continue;const q=await gh(`/contents/${k}.denik`,{method:'PUT',body:JSON.stringify({message:'Záloha deníku',content:btoa(await sifruj(t)),...(L[k]?{sha:L[k]}:{})})});
+    if(q.status===409||q.status===422)return{znovu:true,n};if(!q.ok)throw Error(q.status===404?'Klíč nesmí do repozitáře zapisovat. Nastav Contents: Read and write.':'Odeslání se nepovedlo ('+q.status+').');Y.sha[k]=(await q.json()).content.sha;Y.ot[k]=o;ulozY()}
+  return{n}}
+async function synchronizuj(rucne){if(!Y)return;if(bezi){ceka=true;return}if(!navigator.onLine){if(rucne)toast('Jsi bez internetu. Zápisy odešlu později.');return}
+  bezi=true;ceka=false;clearTimeout(casovac);stavS();let n=0;try{let i=0,v;do{v=await kolo();n+=v.n}while(v.znovu&&++i<4);if(v.znovu)throw Error('Obě zařízení ukládala najednou. Zkus to znovu.');Y.kdy=Date.now();ulozY();chybaS='';if(rucne)toast(n?`Synchronizováno, změněných dní: ${n}.`:'Synchronizováno.')}catch(e){chybaS=e.message||'Synchronizace se nepovedla.';if(rucne)toast(chybaS)}
+  bezi=false;const p=document.activeElement,pise=/^(INPUT|TEXTAREA|SELECT)$/.test(p?.tagName||'')&&p.type!=='checkbox';if((n||pohled==='nast')&&!edit&&!pise)kresli();else stavS();if(ceka)naplanuj()}
+function naplanuj(){if(!Y)return;if(bezi){ceka=true;return}clearTimeout(casovac);casovac=setTimeout(()=>synchronizuj(),45e3);ceka=true}
+const popisS=()=>bezi?'Synchronizuji…':chybaS?chybaS:Y?.kdy?`Naposledy ${new Date(Y.kdy).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})}`:'Zatím neproběhla';
+function stavS(){const e=$('#stavS'),b=$('#sbtn');if(e)e.textContent=popisS();if(b){b.classList.toggle('toci',bezi);b.classList.toggle('chyba',!!chybaS)}}
+const kodS=()=>'DENIK1.'+b64(new TextEncoder().encode(JSON.stringify({r:Y.r,t:Y.t,k:Y.k})));
+async function pripoj(nove){Y={sha:{},ot:{},kdy:null,...nove};try{const q=await gh('');if(q.status===404)throw Error('Repozitář nevidím. Zkontroluj název a že má k němu klíč přístup.');if(!q.ok)throw Error('GitHub vrátil chybu '+q.status+'.');if(!(await q.json()).private)throw Error('Repozitář je veřejný. Pro data založ nový jako Private.');const L=await seznam();
+    if(!Y.k){if(Object.keys(L).length)throw Error('V repozitáři už data jsou. Použij kód z prvního zařízení.');Y.k=b64(crypto.getRandomValues(new Uint8Array(32)))}else if(L.zaklad){const b=await gh('/git/blobs/'+L.zaklad);await desifruj(new TextDecoder().decode(zb64((await b.json()).content)))}
+    ulozY();vymaz('s:');await synchronizuj(true);kresli()}catch(e){Y=null;ulozY();toast(e.message);kresli()}}
+function sKarta(){if(!crypto?.subtle)return'';return `<div class="card"><h2>🔄 Synchronizace mobil a PC</h2>${Y?`<p id="stavS">${esc(popisS())}</p><p class="mut">Probíhá sama po otevření a chvíli po zápisu. Data jsou na GitHubu zašifrovaná.</p><div class="row"><button class="btn p" data-a="sync">Synchronizovat teď</button></div><details><summary>Přidat druhé zařízení</summary><p>Zkopíruj kód a na druhém zařízení ho vlož do Data → Synchronizace.</p><p class="mut">Kód otevírá tvoje data. Neposílej ho do chatu ani nikomu jinému. Ulož si ho do správce hesel, bez něj data z GitHubu nepřečteš.</p><button class="btn" data-a="skod">Zkopírovat kód</button></details><details><summary>Odpojit toto zařízení</summary><p class="mut">Zápisy tu zůstanou, jen se přestanou posílat.</p><button class="btn" data-a="sodpoj">Odpojit</button></details>`:
+  `<p>Zápisy z mobilu uvidíš na PC a naopak. Nastavuje se jednou.</p><details><summary>První zařízení</summary><ol style="padding-left:20px;margin:0 0 10px"><li>Založ <a href="https://github.com/new?name=denik-data&visibility=private" target="_blank" rel="noopener">soukromý repozitář</a> denik-data (Private).</li><li>Vytvoř <a href="https://github.com/settings/personal-access-tokens/new?name=Plavecky%20denik&contents=write&expires_in=366" target="_blank" rel="noopener">přístupový klíč</a> jen pro něj, s oprávněním Contents: Read and write.</li><li>Obojí vyplň tady.</li></ol>${inp('s:r','Repozitář (jméno/denik-data)',pismo['s:r'])}<div class="f" style="margin-top:12px">${inp('s:t','Přístupový klíč',pismo['s:t'],{t:'password'})}</div><div class="row f"><button class="btn p" data-a="sprvni">Zapnout</button></div></details><details><summary>Druhé zařízení (mám kód)</summary>${inp('s:kod','Kód z prvního zařízení',pismo['s:kod'],{t:'password'})}<div class="row f"><button class="btn p" data-a="sdruhe">Připojit</button></div></details>`}</div>`}
 function csv(){const h=['datum','typ','spanek_noc_h','spanek_den_min','klidovy_tep','unava','rameno','vaha_kg','tuk_pct','pas_cm','nemoc','trenink_min','zatez','kcal_min','kcal_max','bilkoviny_g','sacharidy_g','tuky_g','den_uplny'];const c=x=>x==null?'':typeof x==='number'?String(Math.round(x*100)/100):x;
   return h.join(',')+'\n'+Object.keys(S.dny).sort().map(s=>{const d=D(s),j=soucet(d),T=(d.tren||[]).filter(t=>t.rpe!=null),ma=j.n>0;return[s,typ(s),noc(d),d.nap,d.tep,d.unava,d.rameno,d.vaha,d.tuk,d.pas,d.nemoc?1:0,T.length?T.reduce((a,t)=>a+t.min,0):'',T.length?T.reduce((a,t)=>a+t.min*t.rpe,0):'',ma?j.lo:'',ma?j.hi:'',ma?j.b:'',ma?j.s:'',ma?j.t:'',d.uplny?1:0].map(c).join(',')}).join('\n')}
 function csvT(){const q=x=>{x=x==null?'':typeof x==='number'?String(Math.round(x*100)/100):String(x);if(/^[=+@-]/.test(x))x="'"+x;return/[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};return'datum,druh,kdy,minuty,km,narocnost,tep_prumer,tep_max,zatezovky,zamereni,popis\n'+Object.keys(S.dny).sort().flatMap(s=>(D(s).tren||[]).filter(t=>t.rpe!=null||t.km||t.popis).map(t=>[s,t.typ,t.cas,t.min,t.km,t.rpe,t.tep,t.max,jeVoda(t)?(t.zat?1:0):'',t.zam,t.popis].map(q).join(','))).join('\n')}
@@ -323,18 +365,23 @@ const AK={
  async zal(){const st=S.zaloha;S.zaloha=Date.now();if(await stahni(`plavecky-denik-zaloha-${dnes()}.json`,JSON.stringify(S),'application/json')){uloz()}else S.zaloha=st;kresli()},
  csv(){stahni(`plavecky-denik-${dnes()}.csv`,'\ufeff'+csv(),'text/csv')},
  csvt(){stahni(`plavecky-denik-treninky-${dnes()}.csv`,'\ufeff'+csvT(),'text/csv')},
+ sync(){synchronizuj(true)},
+ skod(){kopiruj(kodS(),'Kód je zkopírovaný.')},
+ sodpoj(){if(confirm('Odpojit synchronizaci v tomto zařízení?')){Y=null;chybaS='';ulozY();clearTimeout(casovac);kresli()}},
+ sprvni(){let x=(pismo['s:r']||'').trim().replace(/^https?:\/\/github\.com\//,'').replace(/(\.git)?\/?$/,'');const t=(pismo['s:t']||'').trim();if(!/^[\w.-]+\/[\w.-]+$/.test(x))return toast('Repozitář napiš jako jméno/denik-data.');if(!t)return toast('Doplň přístupový klíč.');toast('Připojuji…');pripoj({r:x,t})},
+ sdruhe(){try{const m=/DENIK1\.([\w+/=]+)/.exec(pismo['s:kod']||''),o=JSON.parse(new TextDecoder().decode(zb64(m[1])));if(!o.r||!o.t||!o.k)throw 0;toast('Připojuji…');pripoj({r:o.r,t:o.t,k:o.k})}catch{toast('Kód není celý. Zkopíruj ho znovu.')}},
  nahraj(){$('#soubor').click()},
  wdel(x){const[d,i]=x.split(':');S.nast.tyden[d].splice(+i,1);S.nast.upr=Date.now();uloz();kresli()},
  wadd(){const d=$('#wd').value;S.nast.tyden[d]=[...(S.nast.tyden[d]||[]),{typ:$('#wt').value,cas:$('#wc').value,min:num($('#wm').value)||60}];S.nast.upr=Date.now();uloz();kresli()},
  async aktual(){if(!navigator.onLine)return toast('Jsi bez internetu.');try{for(const f of['index.html','app.js'])await fetch(f,{cache:'reload'});for(const k of await caches.keys())if(k.startsWith('denik-'))await caches.delete(k);for(const g of await navigator.serviceWorker.getRegistrations())if(new URL(g.scope).pathname===new URL('./',location.href).pathname)await g.unregister()}catch{}location.replace(location.pathname+'?v='+Date.now())},
- smaz(){if(confirm('Opravdu smazat všechna data v tomto zařízení?')){localStorage.removeItem(KEY);S=VYCHOZI();kresli(1)}}
+ smaz(){if(confirm('Opravdu smazat všechna data v tomto zařízení? Synchronizace se tu odpojí.')){Y=null;ulozY();clearTimeout(casovac);localStorage.removeItem(KEY);S=VYCHOZI();kresli(1)}}
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)AK[b.dataset.a]?.(b.dataset.x,b)});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('g[data-a]')){e.preventDefault();AK[e.target.dataset.a](e.target.dataset.x,e.target)}});
 document.addEventListener('toggle',e=>{const k={ai:'dAi',ru:'dRu',so:'dSo'}[e.target.dataset?.d];if(k)pismo[k]=e.target.open},true);
 const DESET=['vaha','tep','nap','tuk','pas'],MEZE={vaha:[40,200],tep:[25,150],nap:[0,300],tuk:[2,60],pas:[50,160]};
 document.addEventListener('input',e=>{const i=e.target.dataset?.i;if(!i)return;const v=e.target.type==='checkbox'?e.target.checked:e.target.value;
-  if(/^[rckbzx]:|^ai:/.test(i)){pismo[i]=v;if(i==='ai:popis'&&$('#zad'))$('#zad').value=zadani();return}
+  if(/^[rckbzxs]:|^ai:/.test(i)){pismo[i]=v;if(i==='ai:popis'&&$('#zad'))$('#zad').value=zadani();return}
   if(i.startsWith('e:'))return;
   if(i.startsWith('tp:')){const[,x,k]=i.split(':'),T=trenink(),t=T[+x];if(!t)return;if(k==='zat')t.zat=v;else if(k==='popis'||k==='zam')t[k]=v;else{const n=num(v),m=k==='km'?[0,100]:[30,230];if(n!==null&&(n<m[0]||n>m[1]))return;t[k]=n}zmen(den,{tren:T});return}
   if(i.startsWith('tmin:')){const T=trenink(),n=num(v);if(n!==null&&n>=0&&n<=600){T[+i.slice(5)].min=n;zmen(den,{tren:T})}return}
@@ -347,8 +394,10 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='soubor'&&t.fi
   else if(/^tp:\d+:(km|tep|max)$/.test(t.dataset?.i||'')){const n=num(t.value),k=t.dataset.i.endsWith('km'),m=k?[0,100]:[30,230];if(t.value.trim()&&(n===null||n<m[0]||n>m[1]))toast(k?'Vzdálenost piš v kilometrech, třeba 5,8.':'Tep čekám mezi 30 a 230.')}
   else if(t.dataset?.i==='typ')kresli()});
 for(const u of['pointerover','focusin','click'])document.addEventListener(u,e=>{const g=e.target.closest?.('[data-tip]');if(g&&$('#tip'))$('#tip').textContent=g.dataset.tip});
-let posl=dnes();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&posl!==dnes()){if(den===posl)den=dnes();posl=dnes();kresli()}});
-addEventListener('storage',e=>{if(e.key===KEY){S=nacti();kresli()}});
+let posl=dnes();document.addEventListener('visibilitychange',()=>{if(Y&&document.hidden&&ceka)synchronizuj();if(Y&&!document.hidden&&Date.now()-(Y.kdy||0)>12e4)synchronizuj();if(!document.hidden&&posl!==dnes()){if(den===posl)den=dnes();posl=dnes();kresli()}});
+addEventListener('online',()=>synchronizuj());
+addEventListener('storage',e=>{if(e.key===KEY2){try{Y=JSON.parse(e.newValue)}catch{}}if(e.key===KEY){S=nacti();kresli()}});
 navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker'in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 kresli();
+if(Y)setTimeout(()=>synchronizuj(),800);
